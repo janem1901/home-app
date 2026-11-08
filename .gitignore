@@ -1,0 +1,23 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Secrets and local configuration (CLAUDE.md §9)
+.env
+.env.*
+!.env.example
+station/config.toml
+supabase/bootstrap.sql
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+.venv/
+
+# OS and editor files
+.DS_Store
+Thumbs.db

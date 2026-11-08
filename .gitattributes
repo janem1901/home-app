@@ -1,0 +1,7 @@
+# Development happens on Windows, deployment targets Linux (Pi, GitHub Actions).
+# Keep LF line endings in the working tree regardless of core.autocrlf.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.webp binary
