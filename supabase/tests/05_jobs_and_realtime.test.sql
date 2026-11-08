@@ -19,7 +19,10 @@ select is(
   'realtime publishes shopping items, to-dos and the meal plan'
 );
 
--- Retention
+-- Retention, starting from an empty database (rolled back at the end).
+truncate public.households cascade;
+delete from auth.users;
+
 insert into auth.users (id, email) values
   ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'station-a@example.test');
 

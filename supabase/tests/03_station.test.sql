@@ -5,6 +5,10 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
+-- Start from an empty database, independent of seed.sql (rolled back at the end).
+truncate public.households cascade;
+delete from auth.users;
+
 select plan(21);
 
 -- ---------------------------------------------------------------------------
