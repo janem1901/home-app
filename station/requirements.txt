@@ -1,0 +1,6 @@
+# Sensor libraries for station.py on the Raspberry Pi (Python 3.11+).
+# Same versions as in the old ~/wetterstation/venv, where they are known to work.
+# import_legacy.py needs nothing beyond the standard library.
+Adafruit-Blinka==9.0.3
+adafruit-circuitpython-bme280==2.6.30
+RPi.GPIO==0.7.1

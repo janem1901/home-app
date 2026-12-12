@@ -1,0 +1,21 @@
+# systemd unit of the weather station (CLAUDE.md §7). Install on the Pi:
+#   sudo cp home-station.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now home-station.service
+# Logs: journalctl -u home-station.service -f
+[Unit]
+Description=Home app weather station (BME280 to Supabase)
+Wants=network-online.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/home-app/station
+ExecStart=/home/pi/home-app/station/.venv/bin/python /home/pi/home-app/station/station.py
+Restart=always
+RestartSec=30
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

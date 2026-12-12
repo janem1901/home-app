@@ -1,0 +1,219 @@
+"""Tests for station.py without hardware and without network.
+
+Run from the repository root: python -m unittest discover station/tests
+"""
+import sys
+import tempfile
+import threading
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from station import (  # noqa: E402
+    AlertChecker,
+    AlertLimits,
+    Buffer,
+    Config,
+    Reading,
+    Station,
+    load_config,
+    wait_for_clock_sync,
+)
+
+
+def reading(minute: int, temperature: float = 21.0) -> Reading:
+    return Reading(datetime(2026, 12, 13, 10, minute, tzinfo=timezone.utc), temperature, 50.0, 960.0)
+
+
+class FixedSensor:
+    def __init__(self, *values):
+        self.values = list(values)
+
+    def read(self):
+        value = self.values.pop(0) if len(self.values) > 1 else self.values[0]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
+class FakeUploader:
+    """Fails the first `failures` calls, then accepts everything."""
+
+    def __init__(self, failures: int = 0):
+        self.failures = failures
+        self.received = []
+
+    def insert(self, station_id, readings, attempts=4):
+        if self.failures > 0:
+            self.failures -= 1
+            raise RuntimeError("network down")
+        self.received.extend(readings)
+        return len(readings)
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class BufferTest(unittest.TestCase):
+    def test_keeps_readings_in_order_and_ignores_duplicates(self):
+        buffer = Buffer(":memory:")
+        buffer.add(reading(2))
+        buffer.add(reading(1))
+        buffer.add(reading(1))
+        self.assertEqual([r.measured_at.minute for r in buffer.pending()], [1, 2])
+        buffer.remove(buffer.pending(1))
+        self.assertEqual(buffer.count(), 1)
+
+    def test_survives_a_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "buffer.db"
+            first = Buffer(path)
+            first.add(reading(1))
+            first.close()
+            second = Buffer(path)
+            self.assertEqual(second.count(), 1)
+            second.close()
+
+
+class AlertCheckerTest(unittest.TestCase):
+    def setUp(self):
+        self.checker = AlertChecker(AlertLimits(16, 28, 40, 60, 30))
+
+    def test_values_within_limits_give_no_alert(self):
+        self.assertEqual(self.checker.due(21.0, 50.0, now=0), [])
+
+    def test_each_limit_has_its_own_alert(self):
+        tags = [a.tag for a in self.checker.due(15.0, 70.0, now=0)]
+        self.assertEqual(tags, ["cold_face", "droplet"])
+        tags = [a.tag for a in self.checker.due(29.0, 35.0, now=0)]
+        self.assertEqual(tags, ["hot_face", "cactus"])
+
+    def test_repeats_at_most_every_30_minutes_per_kind(self):
+        self.checker.mark_sent("cold_face", now=0)
+        self.assertEqual(self.checker.due(15.0, 50.0, now=29 * 60), [])
+        self.assertEqual([a.tag for a in self.checker.due(15.0, 50.0, now=30 * 60)], ["cold_face"])
+
+    def test_texts_are_german_with_one_decimal(self):
+        alert = self.checker.due(15.04, 50.0, now=0)[0]
+        self.assertEqual(alert.title, "Temperatur tief: 15.0 °C")
+        self.assertIn("Grenze: 16.0 °C", alert.message)
+
+
+class StationTest(unittest.TestCase):
+    def make_station(self, sensor, uploader, notify=None, topic="household-topic-0123456789"):
+        clock = FakeClock()
+        sent = []
+        station = Station(
+            Config(),
+            sensor,
+            Buffer(":memory:"),
+            uploader,
+            "station-id",
+            topic,
+            notify=notify or (lambda topic, alert: sent.append(alert.tag)),
+            clock=clock,
+        )
+        return station, clock, sent
+
+    def test_once_measures_and_uploads(self):
+        uploader = FakeUploader()
+        station, _, _ = self.make_station(FixedSensor((21.3, 48.0, 961.2)), uploader)
+        self.assertTrue(station.run(threading.Event(), once=True))
+        self.assertEqual(len(uploader.received), 1)
+        self.assertEqual(uploader.received[0]["temperature"], 21.3)
+        self.assertEqual(station.buffer.count(), 0)
+
+    def test_failed_upload_keeps_the_readings_for_later(self):
+        uploader = FakeUploader(failures=1)
+        station, _, _ = self.make_station(FixedSensor((21.3, 48.0, 961.2)), uploader)
+        self.assertFalse(station.run(threading.Event(), once=True))
+        self.assertEqual(station.buffer.count(), 1)
+        self.assertTrue(station.upload())
+        self.assertEqual(len(uploader.received), 1)
+        self.assertEqual(station.buffer.count(), 0)
+
+    def test_sensor_errors_and_implausible_values_are_skipped(self):
+        uploader = FakeUploader()
+        station, _, _ = self.make_station(FixedSensor(OSError("i2c"), (120.0, 50.0, 960.0)), uploader)
+        self.assertIsNone(station.measure())
+        self.assertIsNone(station.measure())
+        self.assertEqual(station.buffer.count(), 0)
+
+    def test_alert_is_sent_once_and_retried_if_sending_failed(self):
+        attempts = []
+
+        def flaky_notify(topic, alert):
+            attempts.append(alert.tag)
+            if len(attempts) == 1:
+                raise OSError("ntfy unreachable")
+
+        station, clock, _ = self.make_station(FixedSensor((15.0, 50.0, 960.0)), FakeUploader(), notify=flaky_notify)
+        station.measure()  # fails, not marked as sent
+        clock.now += 60
+        station.measure()  # sent
+        clock.now += 60
+        station.measure()  # suppressed for 30 minutes
+        self.assertEqual(attempts, ["cold_face", "cold_face"])
+
+    def test_no_alerts_without_topic(self):
+        station, _, sent = self.make_station(FixedSensor((15.0, 50.0, 960.0)), FakeUploader(), topic=None)
+        station.measure()
+        self.assertEqual(sent, [])
+
+    def test_readings_get_utc_time_in_seconds(self):
+        station, _, _ = self.make_station(FixedSensor((21.0, 50.0, 960.0)), FakeUploader())
+        value = station.measure()
+        self.assertEqual(value.measured_at.tzinfo, timezone.utc)
+        self.assertEqual(value.measured_at.microsecond, 0)
+        self.assertLess(abs(datetime.now(timezone.utc) - value.measured_at), timedelta(seconds=5))
+
+
+class ConfigTest(unittest.TestCase):
+    def test_defaults_without_file(self):
+        config = load_config(Path("does-not-exist.toml"))
+        self.assertEqual(config.interval_seconds, 60)
+        self.assertEqual(config.i2c_address, 0x77)
+        self.assertEqual(config.alerts.temperature_max, 28)
+
+    def test_reads_limits_and_relative_buffer_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config.toml"
+            path.write_text(
+                '[measurement]\ni2c_address = 0x76\nbuffer_path = "data/buffer.db"\n'
+                "[alerts]\ntemperature_min = 18\n",
+                encoding="utf-8",
+            )
+            config = load_config(path)
+            self.assertEqual(config.i2c_address, 0x76)
+            self.assertEqual(config.buffer_path, Path(folder) / "data" / "buffer.db")
+            self.assertEqual(config.alerts.temperature_min, 18)
+            self.assertEqual(config.alerts.humidity_max, 60)
+
+    def test_example_config_is_valid(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "config.example.toml")
+        self.assertEqual(config.upload_interval_seconds, 300)
+        self.assertEqual(config.alerts.repeat_minutes, 30)
+
+
+class ClockSyncTest(unittest.TestCase):
+    def test_returns_at_once_when_synchronised(self):
+        with tempfile.TemporaryDirectory() as folder:
+            flag = Path(folder) / "synchronized"
+            flag.touch()
+            self.assertTrue(wait_for_clock_sync(threading.Event(), flag))
+
+    def test_stops_waiting_when_the_service_stops(self):
+        stop = threading.Event()
+        stop.set()
+        self.assertFalse(wait_for_clock_sync(stop, Path("missing-flag"), check_seconds=0.01))
+
+
+if __name__ == "__main__":
+    unittest.main()

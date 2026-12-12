@@ -1,0 +1,15 @@
+# Settings of station.py. Copy to station/config.toml (gitignored) and adjust.
+
+[measurement]
+interval_seconds = 60          # read the sensor every minute (CLAUDE.md E9)
+upload_interval_seconds = 300  # upload the buffer every 5 minutes
+i2c_address = 0x77             # BME280 (SEENGREAT module)
+buffer_path = "buffer.db"      # relative to this file
+
+[alerts]
+# Push to the household ntfy topic (NTFY_TOPIC in .env) when a value leaves the range.
+temperature_min = 16.0  # °C
+temperature_max = 28.0  # °C
+humidity_min = 40.0     # %
+humidity_max = 60.0     # %
+repeat_minutes = 30     # at most one alert per kind in this time
