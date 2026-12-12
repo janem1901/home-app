@@ -12,6 +12,9 @@
   --danger: #b3261e;
   --warning: #9a5b00;
   --warning-bg: #fdf1dc;
+  --chart-temperature: #c2541c;
+  --chart-humidity: #2b6cb0;
+  --chart-pressure: #6b4fa0;
 
   --radius: 12px;
   --header-height: 52px;
@@ -32,6 +35,9 @@
     --danger: #f2a39d;
     --warning: #f0c070;
     --warning-bg: #3a2d14;
+    --chart-temperature: #f08a52;
+    --chart-humidity: #6aa8e8;
+    --chart-pressure: #b39ddb;
   }
 }
 

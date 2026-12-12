@@ -18,13 +18,25 @@ export interface LiveQuery<T> {
 const queries: LiveQuery<unknown>[] = []
 const RELOAD_DELAY_MS = 150
 
-export function liveQuery<T>(name: string, tables: string[], load: () => Promise<T>): LiveQuery<T> {
+export interface LiveQueryOptions {
+  /** Also reload periodically while the app is visible, for tables without Realtime. */
+  pollMs?: number
+}
+
+export function liveQuery<T>(
+  name: string,
+  tables: string[],
+  load: () => Promise<T>,
+  options: LiveQueryOptions = {},
+): LiveQuery<T> {
   const state = $state<{ data: T | undefined; loading: boolean; error: string | null }>({
     data: undefined,
     loading: false,
     error: null,
   })
+  let started = false
   let channel: RealtimeChannel | null = null
+  let poller: ReturnType<typeof setInterval> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let generation = 0
 
@@ -54,23 +66,33 @@ export function liveQuery<T>(name: string, tables: string[], load: () => Promise
   }
 
   function start(): void {
-    if (channel) return
-    channel = supabase.channel(`live:${name}`)
-    for (const table of tables) {
-      channel.on('postgres_changes', { event: '*', schema: 'public', table }, scheduleRefresh)
+    if (started) return
+    started = true
+    if (tables.length > 0) {
+      channel = supabase.channel(`live:${name}`)
+      for (const table of tables) {
+        channel.on('postgres_changes', { event: '*', schema: 'public', table }, scheduleRefresh)
+      }
+      // Also reload after every (re)connect, to catch changes made while disconnected.
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') scheduleRefresh()
+      })
     }
-    // Also reload after every (re)connect, to catch changes made while disconnected.
-    channel.subscribe((status) => {
-      if (status === 'SUBSCRIBED') scheduleRefresh()
-    })
+    if (options.pollMs) {
+      poller = setInterval(() => {
+        if (document.visibilityState === 'visible') void refresh()
+      }, options.pollMs)
+    }
     void refresh()
   }
 
   function reset(): void {
+    started = false
     if (channel) {
       void supabase.removeChannel(channel)
       channel = null
     }
+    clearInterval(poller)
     clearTimeout(timer)
     generation++
     state.data = undefined
@@ -91,7 +113,7 @@ export function liveQuery<T>(name: string, tables: string[], load: () => Promise
     start,
     refresh,
     reset,
-    started: () => channel !== null,
+    started: () => started,
   }
   queries.push(query)
   return query
