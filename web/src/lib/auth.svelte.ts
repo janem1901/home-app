@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js'
 import type { Tables } from './database.types'
+import { resetAllQueries } from './live.svelte'
 import { supabase } from './supabase'
 
 export type Profile = Tables<'profiles'>
@@ -38,6 +39,8 @@ export async function initAuth(): Promise<void> {
     if (!session) {
       auth.profile = null
       auth.profileError = null
+      // Forget all household data of the previous user.
+      resetAllQueries()
     } else if (auth.profile?.id !== session.user.id) {
       // Supabase advises against awaiting its calls inside this callback.
       setTimeout(() => void loadProfile(session.user.id), 0)
