@@ -21,3 +21,6 @@ __pycache__/
 # OS and editor files
 .DS_Store
 Thumbs.db
+
+# Local Claude Code settings (dev server launch config)
+.claude/
