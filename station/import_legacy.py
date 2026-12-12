@@ -175,12 +175,16 @@ class Uploader:
             return response.status, response.read()
 
     def _login(self):
-        _, payload = self._request(
-            "POST",
-            "/auth/v1/token?grant_type=password",
-            {"email": self.email, "password": self.password},
-            {},
-        )
+        try:
+            _, payload = self._request(
+                "POST",
+                "/auth/v1/token?grant_type=password",
+                {"email": self.email, "password": self.password},
+                {},
+            )
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", "replace")
+            raise RuntimeError(f"login as {self.email} failed ({error.code}): {detail}") from error
         session = json.loads(payload)
         self.token = session["access_token"]
         self.token_valid_until = time.monotonic() + int(session.get("expires_in", 3600)) - 120
