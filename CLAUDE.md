@@ -74,7 +74,8 @@ iPhone B ─┘                                          Postgres · Auth · Rea
 - Fällige und überfällige To-dos der angemeldeten Person (inkl. «beide»)
 - Anzahl offener Einkaufsartikel
 
-### Wetter
+### Klima
+Der Sensor steht drinnen; in der Oberfläche heisst die Ansicht deshalb «Klima» (Route `#/klima`), im Code und in der Datenbank weiterhin `weather`.
 - Aktuelle Werte wie auf «Heute»
 - Zeiträume 1h, 24h, 7d, 30d, 1J
 - Drei Diagramme: Temperatur, Luftfeuchtigkeit, Luftdruck
