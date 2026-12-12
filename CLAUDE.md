@@ -146,7 +146,8 @@ Alle Zeitstempel als `timestamptz` in UTC, Anzeige in `Europe/Zurich`. Alle Haus
 ### Erfassung auf dem Pi (`station/station.py`)
 - BME280 an I2C-Adresse `0x77` (Bibliothek `adafruit-circuitpython-bme280`)
 - Messung alle 60 s, Zwischenspeicher in lokaler SQLite-Tabelle
-- Upload alle 5 Minuten als ein Batch (Upsert, Duplikate ignorieren). Nach Erfolg lokale Zeilen löschen, bei Fehler behalten und später erneut senden
+- Upload alle 5 Minuten als ein Batch über die RPC-Funktion `insert_measurements` (Duplikate werden ignoriert; ein direkter Upsert scheitert an der RLS, weil `station` nicht lesen darf). Nach Erfolg lokale Zeilen löschen, bei Fehler behalten und später erneut senden
+- Erst messen, wenn die Uhr synchronisiert ist (der Pi hat keine Echtzeituhr; sonst trägt die erste Messung nach einem Neustart eine veraltete Zeit)
 - Anmeldung als Benutzer `station` (E-Mail und Passwort aus `.env`). Kein Secret- oder Service-Role-Key auf dem Pi
 - Wetter-Grenzwerte prüfen wie bisher (Min/Max für Temperatur und Feuchtigkeit, höchstens alle 30 Minuten pro Warnungsart), Versand an das ntfy-Haushaltsthema. Grenzwerte in `config.toml`, Thema in `.env`
 - Betrieb als systemd-Dienst `home-station.service`, Logging ins Journal
@@ -237,7 +238,7 @@ GitHub Pages: Vite-`base` auf `/<repo-name>/` setzen. Supabase-URL und öffentli
 2. **Legacy-Import:** `station/import_legacy.py` überträgt `~/wetterstation/messwerte.db` idempotent. Die alten Zeitstempel sind naive Ortszeit: vorher die Zeitzone des Pi prüfen (`timedatectl`) und für die Umrechnung nach UTC verwenden. Danach `refresh_hourly` für den ganzen Zeitraum. Die alte App läuft weiter.
 3. **Frontend:** Login, Einkauf, To-dos, Essensplan, Wetter, Heute, Einstellungen.
 4. **PWA und Deployment:** Service Worker, Manifest, GitHub Actions auf Pages. Installation auf beiden iPhones.
-5. **Umstellung der Station:** `wetterstation.service` stoppen und deaktivieren, `home-station.service` starten, Legacy-Import erneut ausführen (schliesst die Lücke). Der Sensor wird nie von zwei Prozessen gleichzeitig gelesen.
+5. **Umstellung der Station:** `wetterstation.service` stoppen und deaktivieren, `home-station.service` starten, Legacy-Import erneut ausführen, mit `--since` ab dem Tag des ersten Imports (schliesst die Lücke). Der Sensor wird nie von zwei Prozessen gleichzeitig gelesen.
 6. **Benachrichtigung bei Zuweisung:** Trigger mit `pg_net`.
 7. **Abschluss:** alte Flask-App und nicht mehr benötigte Pakete entfernen, Wetterstation-Guide aktualisieren.
 
