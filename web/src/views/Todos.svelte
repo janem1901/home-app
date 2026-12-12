@@ -87,17 +87,19 @@
     }
   }
 
+  function resetNew() {
+    title = ''
+    dueDate = ''
+    assignee = ''
+    notes = ''
+    showDetails = false
+  }
+
   async function add(event: SubmitEvent) {
     event.preventDefault()
     const input = toInput(title, dueDate, assignee, notes)
     if (!input.title) return
-    if (await perform(() => addTodo(input))) {
-      title = ''
-      dueDate = ''
-      assignee = ''
-      notes = ''
-      showDetails = false
-    }
+    if (await perform(() => addTodo(input))) resetNew()
   }
 
   function startEdit(todo: Todo) {
@@ -131,12 +133,18 @@
   <div class="row">
     <label class="visually-hidden" for="todo-title">Neues To-do</label>
     <input id="todo-title" class="input" placeholder="Neues To-do" autocomplete="off" bind:value={title} />
-    <button class="button icon-button" type="submit" disabled={busy || !title.trim()} aria-label="Hinzufügen">
-      <Icon name="plus" />
-    </button>
+    {#if !showDetails}
+      <button class="button icon-button" type="submit" disabled={busy || !title.trim()} aria-label="Speichern">
+        <Icon name="plus" />
+      </button>
+    {/if}
   </div>
   {#if showDetails}
     <TodoFields bind:dueDate bind:assignee bind:notes {members} {me} idPrefix="new" />
+    <div class="row actions">
+      <button class="button" type="submit" disabled={busy || !title.trim()}>Speichern</button>
+      <button class="button secondary" type="button" onclick={resetNew}>Abbrechen</button>
+    </div>
   {:else}
     <button class="link" type="button" onclick={() => (showDetails = true)}>Fälligkeit, Zuweisung, Notiz</button>
   {/if}
