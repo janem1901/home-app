@@ -39,7 +39,7 @@
   })
 
   $effect(() => {
-    document.title = `${TITLES[router.route]} · Home`
+    document.title = `${TITLES[router.route]} · B20`
   })
 </script>
 

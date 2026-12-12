@@ -15,8 +15,9 @@ export default defineConfig(({ command, isPreview }) => ({
       injectRegister: 'auto',
       includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
-        name: 'Home',
-        short_name: 'Home',
+        // «B20» instead of «Home», which would clash with Apple's Home app on the iPhone.
+        name: 'B20',
+        short_name: 'B20',
         description: 'Klima, Einkauf, To-dos und Essensplan für unseren Haushalt',
         lang: 'de-CH',
         start_url: './#/heute',
