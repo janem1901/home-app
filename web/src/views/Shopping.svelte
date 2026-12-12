@@ -218,7 +218,7 @@
 
   ul {
     margin: 0;
-    padding: 0;
+    padding: 0 16px;
     list-style: none;
   }
 
