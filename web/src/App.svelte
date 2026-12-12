@@ -2,7 +2,8 @@
   import type { Component } from 'svelte'
   import Icon from './components/Icon.svelte'
   import TabBar from './components/TabBar.svelte'
-  import { router } from './lib/router.svelte'
+  import { auth, signOut } from './lib/auth.svelte'
+  import { navigate, router } from './lib/router.svelte'
   import { hrefFor, TITLES, type RouteName } from './lib/routes'
   import Login from './views/Login.svelte'
   import Meals from './views/Meals.svelte'
@@ -23,28 +24,48 @@
   }
 
   const View = $derived(VIEWS[router.route])
-  const showNavigation = $derived(router.route !== 'login')
+  const signedIn = $derived(auth.session !== null)
+  const showNavigation = $derived(signedIn && auth.profileError === null && router.route !== 'login')
+
+  // Only signed-in household members get past the login.
+  $effect(() => {
+    if (!auth.ready) return
+    if (!signedIn && router.route !== 'login') {
+      navigate('login', { replace: true })
+    } else if (signedIn && router.route === 'login') {
+      navigate('heute', { replace: true })
+    }
+  })
 
   $effect(() => {
     document.title = `${TITLES[router.route]} · Home`
   })
 </script>
 
-<header>
-  <h1>{TITLES[router.route]}</h1>
-  {#if showNavigation && router.route !== 'einstellungen'}
-    <a class="settings" href={hrefFor('einstellungen')} aria-label="Einstellungen">
-      <Icon name="gear" />
-    </a>
+{#if auth.ready}
+  <header>
+    <h1>{TITLES[router.route]}</h1>
+    {#if showNavigation && router.route !== 'einstellungen'}
+      <a class="settings" href={hrefFor('einstellungen')} aria-label="Einstellungen">
+        <Icon name="gear" />
+      </a>
+    {/if}
+  </header>
+
+  <main class:with-tabbar={showNavigation}>
+    {#if signedIn && auth.profileError}
+      <div class="card blocked" role="alert">
+        <p>{auth.profileError}</p>
+        <button class="button secondary" type="button" onclick={() => void signOut()}>Abmelden</button>
+      </div>
+    {:else if signedIn === (router.route !== 'login')}
+      <View />
+    {/if}
+  </main>
+
+  {#if showNavigation}
+    <TabBar current={router.route} />
   {/if}
-</header>
-
-<main class:with-tabbar={showNavigation}>
-  <View />
-</main>
-
-{#if showNavigation}
-  <TabBar current={router.route} />
 {/if}
 
 <style>
@@ -86,5 +107,15 @@
 
   main.with-tabbar {
     padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + 24px);
+  }
+
+  .blocked {
+    display: grid;
+    gap: 12px;
+    justify-items: start;
+  }
+
+  .blocked p {
+    margin: 0;
   }
 </style>
