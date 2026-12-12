@@ -15,6 +15,7 @@ Dieser Brief ist die verbindliche Grundlage für die Umsetzung. Weicht eine Anfr
 - Vor folgenden Schritten nachfragen: Befehle auf dem Pi (per SSH), destruktive Datenbankoperationen, alles, was Geheimnisse betrifft, Änderungen an diesem Brief.
 - Befehle, die auf dem Pi laufen, vor dem Ausführen kurz erklären.
 - Datenbankänderungen nur als neue Migration (`supabase migration new`). Angewendete Migrationen nie nachträglich ändern.
+- Auf das Produktivprojekt mit `supabase db push --remote` (die CLI zielt sonst auf die lokale DB). Nie `--include-seed`, nie `supabase config push`.
 - Keine Funktionen ausserhalb des definierten Umfangs einbauen (Abschnitt 5). Ideen als Vorschlag notieren.
 
 ---
@@ -46,7 +47,7 @@ iPhone B ─┘                                          Postgres · Auth · Rea
 | Nr. | Entscheid | Begründung |
 |---|---|---|
 | E1 | Frontend als PWA auf GitHub Pages | HTTPS ohne Aufwand (Service Worker möglich, kein Safari-HTTPS-Problem), entlastet den Pi |
-| E2 | Backend Supabase, EU-Region | Postgres, Login und Echtzeit-Sync aus einer Hand; Daten nicht sensibel |
+| E2 | Backend Supabase, EU-Region (Irland, eu-west-1) | Postgres, Login und Echtzeit-Sync aus einer Hand; Daten nicht sensibel |
 | E3 | Pi nur als Sensorknoten | App und Listen bleiben verfügbar, wenn der Pi offline ist (WLAN-Aussetzer, Solarbetrieb) |
 | E4 | Svelte (aktuelle Hauptversion) + Vite + TypeScript, ohne SvelteKit | Gut lesbarer Code, kleine Bundles; statisches Hosting reicht |
 | E5 | Navigation über Hash (`#/heute`, `#/einkauf` …) | GitHub Pages kennt kein Server-Routing |
@@ -60,6 +61,7 @@ iPhone B ─┘                                          Postgres · Auth · Rea
 | E13 | Entwicklung unter Windows 11 mit Docker Desktop (WSL2) | Rechner von Jonas; `supabase test db` braucht den lokalen Supabase-Stack |
 | E14 | Stundenverdichtung nach Eingangszeit (`received_at`) | Nach einem WLAN-Ausfall nachgelieferte Werte (E3) werden ohne manuellen Eingriff verdichtet |
 | E15 | Produktive Startdaten über ein Bootstrap-Skript ausserhalb des Repos | `seed.sql` läuft nur lokal; E-Mail-Adressen gehören nicht ins öffentliche Repo |
+| E16 | Auth-Mails über eigenen SMTP-Dienst (Gmail mit App-Passwort) | Neue Gratis-Projekte können E-Mail-Vorlagen (Code statt Link, E7) nur mit eigenem SMTP ändern; der Standardversand stellt nur an Team-Mitglieder zu |
 
 ---
 
@@ -245,4 +247,4 @@ GitHub Pages: Vite-`base` auf `/<repo-name>/` setzen. Supabase-URL und öffentli
 
 - Aktuelle Bedingungen der Gratis-Pläne von Supabase (Datenbankgrösse, Pausieren inaktiver Projekte) und GitHub Pages
 - Region des Supabase-Projekts beim Anlegen wählen; sie lässt sich nachträglich nicht ändern
-- E-Mail-Vorlage in Supabase auf Einmalcode statt Link umstellen. Der Standardversand ist limitiert, für zwei Personen aber ausreichend
+- E-Mail-Vorlage «Magic Link» auf Einmalcode (`{{ .Token }}`) statt Link umstellen. Dafür ist ein eigener SMTP-Dienst nötig (E16); Zugangsdaten stehen nur im Supabase-Dashboard
