@@ -127,6 +127,14 @@ button {
   outline-offset: 1px;
 }
 
+/* Wraps editable parts of a view; disabled as a whole while offline. */
+.editable {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

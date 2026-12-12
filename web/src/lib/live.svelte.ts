@@ -2,6 +2,7 @@
 // a change in one of the given tables (CLAUDE.md §4: changes appear on the other device).
 // Lists are small, so a reload is simpler and more robust than merging single events.
 import type { RealtimeChannel } from '@supabase/supabase-js'
+import { clearCache, readCache, writeCache } from './cache'
 import { supabase } from './supabase'
 
 export interface LiveQuery<T> {
@@ -40,6 +41,8 @@ export function liveQuery<T>(
   let timer: ReturnType<typeof setTimeout> | undefined
   let generation = 0
 
+  const cacheKey = `query:${name}`
+
   async function refresh(): Promise<void> {
     const current = ++generation
     state.loading = true
@@ -48,6 +51,7 @@ export function liveQuery<T>(
       if (current === generation) {
         state.data = data
         state.error = null
+        void writeCache(cacheKey, data)
       }
     } catch (error) {
       if (current === generation) {
@@ -68,6 +72,13 @@ export function liveQuery<T>(
   function start(): void {
     if (started) return
     started = true
+    // Show the last stored state at once; the network result replaces it.
+    const startGeneration = generation
+    void readCache<T>(cacheKey).then((cached) => {
+      if (cached !== undefined && state.data === undefined && generation <= startGeneration + 1) {
+        state.data = cached
+      }
+    })
     if (tables.length > 0) {
       channel = supabase.channel(`live:${name}`)
       for (const table of tables) {
@@ -121,6 +132,7 @@ export function liveQuery<T>(
 
 export function resetAllQueries(): void {
   for (const query of queries) query.reset()
+  void clearCache()
 }
 
 // iOS suspends the connection in the background: reload when the app is shown again.

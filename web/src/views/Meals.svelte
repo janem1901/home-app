@@ -1,6 +1,7 @@
 <script lang="ts">
   import { addDays, formatDayShort, formatWeekRange, mondayOf, todayIso, weekDays } from '../lib/dates'
   import { meals, mealWeek, setDish, showWeek } from '../lib/meals.svelte'
+  import { network } from '../lib/network.svelte'
 
   meals.start()
 
@@ -45,6 +46,7 @@
   }
 </script>
 
+<fieldset class="editable" disabled={!network.online}>
 <div class="week">
   <button class="nav" type="button" aria-label="Vorherige Woche" onclick={() => showWeek(addDays(mealWeek.monday, -7))}>‹</button>
   <div class="range">
@@ -88,6 +90,7 @@
 {#if meals.error && meals.data === undefined}
   <p class="error">Laden fehlgeschlagen: {meals.error}</p>
 {/if}
+</fieldset>
 
 <style>
   .week {

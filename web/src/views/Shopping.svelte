@@ -7,6 +7,7 @@
     groupItems,
     type Item,
   } from '../lib/shopping-logic'
+  import { network } from '../lib/network.svelte'
   import { addItem, deleteItem, removeDone, setDone, shopping, updateItem } from '../lib/shopping.svelte'
 
   shopping.start()
@@ -87,6 +88,7 @@
   }
 </script>
 
+<fieldset class="editable" disabled={!network.online}>
 <form class="add card" onsubmit={add}>
   <label class="visually-hidden" for="new-name">Artikel</label>
   <input id="new-name" class="input" placeholder="Artikel hinzufügen" autocomplete="off" bind:value={name} />
@@ -167,6 +169,7 @@
     </button>
   {/if}
 {/if}
+</fieldset>
 
 <style>
   .add {

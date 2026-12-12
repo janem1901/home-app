@@ -3,6 +3,7 @@
   import Icon from './components/Icon.svelte'
   import TabBar from './components/TabBar.svelte'
   import { auth, signOut } from './lib/auth.svelte'
+  import { network } from './lib/network.svelte'
   import { navigate, router } from './lib/router.svelte'
   import { hrefFor, TITLES, type RouteName } from './lib/routes'
   import Login from './views/Login.svelte'
@@ -53,6 +54,9 @@
   </header>
 
   <main class:with-tabbar={showNavigation}>
+    {#if !network.online && signedIn}
+      <p class="offline" role="status">Offline: Du siehst den letzten Stand. Bearbeiten ist gesperrt.</p>
+    {/if}
     {#if signedIn && auth.profileError}
       <div class="card blocked" role="alert">
         <p>{auth.profileError}</p>
@@ -107,6 +111,16 @@
 
   main.with-tabbar {
     padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + 24px);
+  }
+
+  .offline {
+    margin: 0 0 12px;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    background: var(--warning-bg);
+    color: var(--warning);
+    font-size: 15px;
+    font-weight: 600;
   }
 
   .blocked {

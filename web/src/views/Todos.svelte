@@ -2,6 +2,7 @@
   import Icon from '../components/Icon.svelte'
   import TodoFields from '../components/TodoFields.svelte'
   import { auth } from '../lib/auth.svelte'
+  import { network } from '../lib/network.svelte'
   import { formatRelativeDay, todayIso } from '../lib/dates'
   import { assigneeLabel, groupTodos, type Filter, type Todo } from '../lib/todo-logic'
   import { addTodo, deleteTodo, setTodoDone, todos, updateTodo, type TodoInput } from '../lib/todos.svelte'
@@ -125,6 +126,7 @@
   <button type="button" aria-pressed={filter === 'all'} onclick={() => (filter = 'all')}>Alle</button>
 </div>
 
+<fieldset class="editable" disabled={!network.online}>
 <form class="add card" onsubmit={add}>
   <div class="row">
     <label class="visually-hidden" for="todo-title">Neues To-do</label>
@@ -219,6 +221,7 @@
     </details>
   {/if}
 {/if}
+</fieldset>
 
 <style>
   .filter {
