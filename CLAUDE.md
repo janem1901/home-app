@@ -152,7 +152,7 @@ Alle Zeitstempel als `timestamptz` in UTC, Anzeige in `Europe/Zurich`. Alle Haus
 - Anmeldung als Benutzer `station` (E-Mail und Passwort aus `.env`). Kein Secret- oder Service-Role-Key auf dem Pi
 - Wetter-Grenzwerte prüfen wie bisher (Min/Max für Temperatur und Feuchtigkeit, höchstens alle 30 Minuten pro Warnungsart), Versand an das ntfy-Haushaltsthema. Grenzwerte in `config.toml`, Thema in `.env`
 - Betrieb als systemd-Dienst `home-station.service`, Logging ins Journal
-- Der bestehende WLAN-Watchdog (cron) bleibt unverändert
+- WLAN-Watchdog (`station/wlan-watchdog.sh`, systemd-Timer alle 5 Minuten): Ist weder das Internet noch der Router erreichbar, startet er das WLAN über NetworkManager neu. Er ersetzt das frühere Skript, das nie eingeplant war und den nicht verwendeten Dienst `dhcpcd` neu startete
 
 ### Verdichtung (pg_cron)
 - Stündlich: alle Stunden neu berechnen, in die in den letzten zwei Stunden Rohwerte eingetroffen sind (`received_at`), und in `measurements_hourly` schreiben (Upsert)

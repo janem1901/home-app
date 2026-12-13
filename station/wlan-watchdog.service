@@ -1,0 +1,9 @@
+# Runs the WLAN watchdog once; started every 5 minutes by wlan-watchdog.timer.
+# Installation: see station/README.md (section «WLAN watchdog»).
+[Unit]
+Description=WLAN watchdog of the weather station
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/wlan-watchdog.sh

@@ -1,0 +1,11 @@
+# Checks the WLAN 5 minutes after boot and then every 5 minutes (CLAUDE.md §7).
+[Unit]
+Description=Run the WLAN watchdog every 5 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

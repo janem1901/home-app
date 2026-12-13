@@ -97,11 +97,36 @@ sudo systemctl restart home-station.service
    sudo systemctl daemon-reload && sudo systemctl enable --now home-station.service
    ```
 
+## WLAN watchdog
+
+`wlan-watchdog.timer` runs `wlan-watchdog.sh` 5 minutes after boot and then every
+5 minutes. If neither the internet nor the router answers, it switches the WLAN off and
+on and, if that does not help, restarts NetworkManager. If only the internet is down
+(router reachable), it does nothing.
+
+```bash
+systemctl list-timers wlan-watchdog.timer      # next run
+journalctl -u wlan-watchdog.service            # what it did (silent while all is well)
+sudo /usr/local/bin/wlan-watchdog.sh --dry-run --simulate-offline   # test the decision only
+```
+
+Installation (also after changes to the script):
+
+```bash
+cd ~/home-app/station
+sudo install -m 755 wlan-watchdog.sh /usr/local/bin/wlan-watchdog.sh
+sudo install -m 644 wlan-watchdog.service wlan-watchdog.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now wlan-watchdog.timer
+```
+
+It replaces an older script of the same name that was never scheduled and restarted
+`dhcpcd`, which this system does not use (backup on Jonas' laptop).
+
 ## Troubleshooting
 
 | Symptom | Check |
 |---|---|
-| App shows «Station offline» | `systemctl status home-station.service`; Pi reachable at all (power, WLAN)? |
+| App shows «Station offline» | `systemctl status home-station.service`; Pi reachable at all (power, WLAN)? `journalctl -u wlan-watchdog.service` |
 | Log: `waiting for the system clock to be synchronised` | no internet yet; the station starts measuring once NTP works |
 | Log: `upload failed, keeping … buffered readings` | network or Supabase unreachable; nothing is lost, the buffer is sent later |
 | Log: `login as … failed (400)` | wrong `STATION_PASSWORD` in `.env` |
