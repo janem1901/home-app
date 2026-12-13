@@ -4,7 +4,7 @@ Shared home app for a two-person household: weather from our own station, shoppi
 
 - `web/` – Svelte PWA, hosted on GitHub Pages
 - `supabase/` – database schema (migrations), row level security, tests
-- `station/` – sensor node on the Raspberry Pi
+- `station/` – sensor node on the Raspberry Pi, see [station/README.md](station/README.md)
 
 The project brief with architecture and decisions is in [CLAUDE.md](CLAUDE.md).
 
