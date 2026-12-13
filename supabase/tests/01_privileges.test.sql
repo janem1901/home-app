@@ -80,8 +80,8 @@ select is(
      join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'private'
       and p.prosecdef),
-  array['current_household_id', 'owns_station'],
-  'only the RLS helpers run as security definer'
+  array['current_household_id', 'notify_todo_assignment', 'owns_station'],
+  'only the RLS helpers and the notification trigger run as security definer'
 );
 
 select * from finish();
