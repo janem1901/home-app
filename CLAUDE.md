@@ -16,6 +16,7 @@ Dieser Brief ist die verbindliche Grundlage für die Umsetzung. Weicht eine Anfr
 - Befehle, die auf dem Pi laufen, vor dem Ausführen kurz erklären.
 - Datenbankänderungen nur als neue Migration (`supabase migration new`). Angewendete Migrationen nie nachträglich ändern.
 - Auf das Produktivprojekt mit `supabase db push --remote` (die CLI zielt sonst auf die lokale DB). Nie `--include-seed`, nie `supabase config push`.
+- Vor jedem `supabase db push --remote` ein Backup mit `supabase/backup.ps1` (Supabase Free macht keine Backups).
 - Keine Funktionen ausserhalb des definierten Umfangs einbauen (Abschnitt 5). Ideen als Vorschlag notieren.
 
 ---
