@@ -46,3 +46,29 @@ instructions in the file. The filled-in copy `supabase/bootstrap.sql` is gitigno
 
 GitHub: Pages source «GitHub Actions», repository variables `SUPABASE_URL` and
 `SUPABASE_PUBLISHABLE_KEY` (the publishable key, never the secret key).
+
+## Backups
+
+Supabase Free makes no backups. `supabase/backup.ps1` exports the data of the production
+database (schema `public`, data only) to `%USERPROFILE%\Backups\home-app` as
+`home-app-data_<date>.sql.zip` (about 1 MB) and keeps the newest 12. `backup.log` in that
+folder records every run.
+
+- **Before every `supabase db push --remote`:** run `powershell -NoProfile -File supabase\backup.ps1`.
+- **Monthly:** the Windows scheduled task `home-app\Monatliches Backup` runs it on the 1st at
+  12:00, also on battery, and catches up a missed run when the laptop is on again.
+
+The export contains household data including the ntfy topics: keep it out of the repository
+and out of shared folders.
+
+Restore into the same project (e.g. after a faulty migration): unzip, empty the affected
+tables, then load the file with `psql` and the connection string from the Supabase
+dashboard (Connect). The local Supabase container has `psql`:
+
+```bash
+docker exec -i supabase_db_home-app psql "<connection string>" < home-app-data_<date>.sql
+```
+
+The file starts with `SET session_replication_role = replica`, so triggers (e.g. the
+to-do notifications) do not fire while loading. A restore into a new project also needs the
+three auth users with their previous ids (see `profiles.id` and `stations.station_user_id`).
