@@ -54,7 +54,10 @@ class AlertLimits:
     temperature_max: float = 28.0
     humidity_min: float = 40.0
     humidity_max: float = 60.0
-    repeat_minutes: float = 30.0
+    # How far a value must come back inside the range before its kind can alert again,
+    # so a value hovering around a limit does not send a series of alerts.
+    temperature_hysteresis: float = 0.5
+    humidity_hysteresis: float = 2.0
 
 
 @dataclass
@@ -80,9 +83,13 @@ def load_config(path: Path) -> Config:
         buffer_path = Path(measurement["buffer_path"])
         config.buffer_path = buffer_path if buffer_path.is_absolute() else path.parent / buffer_path
     alerts = data.get("alerts", {})
-    for name in ("temperature_min", "temperature_max", "humidity_min", "humidity_max", "repeat_minutes"):
+    names = [name for name in AlertLimits.__dataclass_fields__]
+    for name in names:
         if name in alerts:
             setattr(config.alerts, name, float(alerts[name]))
+    unknown = sorted(set(alerts) - set(names))
+    if unknown:
+        log.warning("ignoring unknown settings in [alerts] of %s: %s", path.name, ", ".join(unknown))
     return config
 
 
@@ -107,7 +114,7 @@ class Reading:
 
 
 class Buffer:
-    """Readings that are not uploaded yet; survives restarts and outages."""
+    """Readings that are not uploaded yet and the active alerts; both survive restarts."""
 
     def __init__(self, path: Path | str):
         self.con = sqlite3.connect(str(path))
@@ -118,6 +125,7 @@ class Buffer:
             " humidity real not null,"
             " pressure real not null)"
         )
+        self.con.execute("create table if not exists active_alerts (tag text primary key)")
         self.con.commit()
 
     def add(self, reading: Reading) -> None:
@@ -143,6 +151,16 @@ class Buffer:
 
     def count(self) -> int:
         return self.con.execute("select count(*) from readings").fetchone()[0]
+
+    def active_alerts(self) -> set:
+        return {row[0] for row in self.con.execute("select tag from active_alerts")}
+
+    def set_alert_active(self, tag: str, active: bool) -> None:
+        if active:
+            self.con.execute("insert or ignore into active_alerts values (?)", (tag,))
+        else:
+            self.con.execute("delete from active_alerts where tag = ?", (tag,))
+        self.con.commit()
 
     def close(self) -> None:
         self.con.close()
@@ -186,7 +204,7 @@ class FakeSensor:
 
 
 # ---------------------------------------------------------------------------
-# Alerts (as in the old app: at most every 30 minutes per kind)
+# Alerts: one per excursion and kind
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -201,47 +219,78 @@ def _number(value: float) -> str:
 
 
 class AlertChecker:
-    def __init__(self, limits: AlertLimits):
+    """Alerts once when a value crosses a limit. The kind stays active (no further
+    alerts) until the value is back inside the range by the hysteresis; the next
+    crossing then alerts again. With a store, active kinds survive restarts."""
+
+    def __init__(self, limits: AlertLimits, store: Optional[Buffer] = None):
         self.limits = limits
-        self.last_sent: dict = {}
+        self.store = store
+        self.active: set = store.active_alerts() if store else set()
+        if self.active:
+            log.info("alerts still active from before: %s", ", ".join(sorted(self.active)))
 
-    def due(self, temperature: float, humidity: float, now: float) -> list:
-        """Alerts for values outside the limits that were not sent recently."""
+    def check(self, temperature: float, humidity: float) -> list:
+        """Alerts that are due now; re-arms the kinds whose value has recovered."""
         limits = self.limits
-        candidates = []
-        if temperature < limits.temperature_min:
-            candidates.append(Alert(
-                "cold_face",
-                f"Temperatur tief: {_number(temperature)} °C",
-                f"Die Temperatur ist auf {_number(temperature)} °C gefallen "
-                f"(Grenze: {_number(limits.temperature_min)} °C).",
-            ))
-        if temperature > limits.temperature_max:
-            candidates.append(Alert(
-                "hot_face",
-                f"Temperatur hoch: {_number(temperature)} °C",
-                f"Die Temperatur ist auf {_number(temperature)} °C gestiegen "
-                f"(Grenze: {_number(limits.temperature_max)} °C).",
-            ))
-        if humidity < limits.humidity_min:
-            candidates.append(Alert(
-                "cactus",
-                f"Luft sehr trocken: {_number(humidity)} %",
-                f"Die Luftfeuchtigkeit ist auf {_number(humidity)} % gefallen "
-                f"(Grenze: {_number(limits.humidity_min)} %).",
-            ))
-        if humidity > limits.humidity_max:
-            candidates.append(Alert(
-                "droplet",
-                f"Luft sehr feucht: {_number(humidity)} %",
-                f"Die Luftfeuchtigkeit ist auf {_number(humidity)} % gestiegen "
-                f"(Grenze: {_number(limits.humidity_max)} %).",
-            ))
-        repeat = limits.repeat_minutes * 60
-        return [alert for alert in candidates if now - self.last_sent.get(alert.tag, -math.inf) >= repeat]
+        t, h = _number(temperature), _number(humidity)
+        kinds = [
+            (
+                temperature < limits.temperature_min,
+                temperature >= limits.temperature_min + limits.temperature_hysteresis,
+                Alert(
+                    "cold_face",
+                    f"Temperatur tief: {t} °C",
+                    f"Die Temperatur ist auf {t} °C gefallen (Grenze: {_number(limits.temperature_min)} °C).",
+                ),
+            ),
+            (
+                temperature > limits.temperature_max,
+                temperature <= limits.temperature_max - limits.temperature_hysteresis,
+                Alert(
+                    "hot_face",
+                    f"Temperatur hoch: {t} °C",
+                    f"Die Temperatur ist auf {t} °C gestiegen (Grenze: {_number(limits.temperature_max)} °C).",
+                ),
+            ),
+            (
+                humidity < limits.humidity_min,
+                humidity >= limits.humidity_min + limits.humidity_hysteresis,
+                Alert(
+                    "cactus",
+                    f"Luft sehr trocken: {h} %",
+                    f"Die Luftfeuchtigkeit ist auf {h} % gefallen (Grenze: {_number(limits.humidity_min)} %).",
+                ),
+            ),
+            (
+                humidity > limits.humidity_max,
+                humidity <= limits.humidity_max - limits.humidity_hysteresis,
+                Alert(
+                    "droplet",
+                    f"Luft sehr feucht: {h} %",
+                    f"Die Luftfeuchtigkeit ist auf {h} % gestiegen (Grenze: {_number(limits.humidity_max)} %).",
+                ),
+            ),
+        ]
+        due = []
+        for crossed, recovered, alert in kinds:
+            if crossed and alert.tag not in self.active:
+                due.append(alert)
+            elif recovered and alert.tag in self.active:
+                self._set_active(alert.tag, False)
+                log.info("alert re-armed, value recovered: %s", alert.tag)
+        return due
 
-    def mark_sent(self, tag: str, now: float) -> None:
-        self.last_sent[tag] = now
+    def mark_sent(self, tag: str) -> None:
+        self._set_active(tag, True)
+
+    def _set_active(self, tag: str, active: bool) -> None:
+        if active:
+            self.active.add(tag)
+        else:
+            self.active.discard(tag)
+        if self.store:
+            self.store.set_alert_active(tag, active)
 
 
 def send_ntfy(topic: str, alert: Alert, server: str = NTFY_SERVER) -> None:
@@ -278,7 +327,7 @@ class Station:
         self.uploader = uploader
         self.station_id = station_id
         self.alert_topic = alert_topic
-        self.alerts = AlertChecker(config.alerts)
+        self.alerts = AlertChecker(config.alerts, buffer)
         self.notify = notify
         self.clock = clock
 
@@ -300,11 +349,10 @@ class Station:
     def check_alerts(self, temperature: float, humidity: float) -> None:
         if not self.alert_topic:
             return
-        now = self.clock()
-        for alert in self.alerts.due(temperature, humidity, now):
+        for alert in self.alerts.check(temperature, humidity):
             try:
                 self.notify(self.alert_topic, alert)
-                self.alerts.mark_sent(alert.tag, now)
+                self.alerts.mark_sent(alert.tag)
                 log.info("alert sent: %s", alert.title)
             except Exception as error:  # noqa: BLE001 - try again with the next reading
                 log.warning("alert failed: %s", error)

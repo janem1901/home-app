@@ -82,26 +82,67 @@ class BufferTest(unittest.TestCase):
             second.close()
 
 
+LIMITS = AlertLimits(
+    temperature_min=16, temperature_max=28, humidity_min=40, humidity_max=60,
+    temperature_hysteresis=0.5, humidity_hysteresis=2,
+)
+
+
 class AlertCheckerTest(unittest.TestCase):
     def setUp(self):
-        self.checker = AlertChecker(AlertLimits(16, 28, 40, 60, 30))
+        self.checker = AlertChecker(LIMITS)
+
+    def tags(self, temperature, humidity=50.0):
+        """Checks one reading and marks its alerts as sent, like the station does."""
+        tags = [alert.tag for alert in self.checker.check(temperature, humidity)]
+        for tag in tags:
+            self.checker.mark_sent(tag)
+        return tags
 
     def test_values_within_limits_give_no_alert(self):
-        self.assertEqual(self.checker.due(21.0, 50.0, now=0), [])
+        self.assertEqual(self.checker.check(21.0, 50.0), [])
 
     def test_each_limit_has_its_own_alert(self):
-        tags = [a.tag for a in self.checker.due(15.0, 70.0, now=0)]
-        self.assertEqual(tags, ["cold_face", "droplet"])
-        tags = [a.tag for a in self.checker.due(29.0, 35.0, now=0)]
-        self.assertEqual(tags, ["hot_face", "cactus"])
+        self.assertEqual([a.tag for a in self.checker.check(15.0, 70.0)], ["cold_face", "droplet"])
+        self.assertEqual([a.tag for a in self.checker.check(29.0, 35.0)], ["hot_face", "cactus"])
 
-    def test_repeats_at_most_every_30_minutes_per_kind(self):
-        self.checker.mark_sent("cold_face", now=0)
-        self.assertEqual(self.checker.due(15.0, 50.0, now=29 * 60), [])
-        self.assertEqual([a.tag for a in self.checker.due(15.0, 50.0, now=30 * 60)], ["cold_face"])
+    def test_alerts_once_while_the_value_stays_outside(self):
+        self.assertEqual(self.tags(15.0), ["cold_face"])
+        self.assertEqual(self.tags(15.0), [])
+        self.assertEqual(self.tags(12.0), [])
+
+    def test_alerts_again_after_the_value_has_recovered(self):
+        self.assertEqual(self.tags(29.0), ["hot_face"])
+        self.assertEqual(self.tags(27.5), [])  # 0.5 °C below the limit: recovered
+        self.assertEqual(self.tags(28.1), ["hot_face"])
+
+    def test_hovering_around_the_limit_sends_no_series(self):
+        self.assertEqual(self.tags(21.0, 39.9), ["cactus"])
+        for humidity in (40.1, 39.8, 41.9, 39.5):  # never 2 % above the limit
+            self.assertEqual(self.tags(21.0, humidity), [])
+        self.assertEqual(self.tags(21.0, 42.0), [])
+        self.assertEqual(self.tags(21.0, 39.9), ["cactus"])
+
+    def test_unsent_alert_is_due_again_with_the_next_reading(self):
+        self.assertEqual([a.tag for a in self.checker.check(15.0, 50.0)], ["cold_face"])
+        self.assertEqual([a.tag for a in self.checker.check(15.0, 50.0)], ["cold_face"])
+
+    def test_active_alerts_survive_a_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "buffer.db"
+            before = Buffer(path)
+            self.checker = AlertChecker(LIMITS, before)
+            self.assertEqual(self.tags(15.0, 65.0), ["cold_face", "droplet"])
+            before.close()
+
+            after = Buffer(path)
+            self.checker = AlertChecker(LIMITS, after)
+            self.assertEqual(self.tags(15.0, 50.0), [])  # still cold, humidity recovered
+            self.assertEqual(after.active_alerts(), {"cold_face"})
+            after.close()
 
     def test_texts_are_german_with_one_decimal(self):
-        alert = self.checker.due(15.04, 50.0, now=0)[0]
+        alert = self.checker.check(15.04, 50.0)[0]
         self.assertEqual(alert.title, "Temperatur tief: 15.0 °C")
         self.assertIn("Grenze: 16.0 °C", alert.message)
 
@@ -154,13 +195,19 @@ class StationTest(unittest.TestCase):
             if len(attempts) == 1:
                 raise OSError("ntfy unreachable")
 
-        station, clock, _ = self.make_station(FixedSensor((15.0, 50.0, 960.0)), FakeUploader(), notify=flaky_notify)
+        station, _, _ = self.make_station(FixedSensor((15.0, 50.0, 960.0)), FakeUploader(), notify=flaky_notify)
         station.measure()  # fails, not marked as sent
-        clock.now += 60
         station.measure()  # sent
-        clock.now += 60
-        station.measure()  # suppressed for 30 minutes
+        for _ in range(60):
+            station.measure()  # still too cold: no further alert
         self.assertEqual(attempts, ["cold_face", "cold_face"])
+
+    def test_new_alert_after_recovery(self):
+        sensor = FixedSensor((15.0, 50.0, 960.0), (15.8, 50.0, 960.0), (16.5, 50.0, 960.0), (15.9, 50.0, 960.0))
+        station, _, sent = self.make_station(sensor, FakeUploader())
+        for _ in range(4):
+            station.measure()
+        self.assertEqual(sent, ["cold_face", "cold_face"])
 
     def test_no_alerts_without_topic(self):
         station, _, sent = self.make_station(FixedSensor((15.0, 50.0, 960.0)), FakeUploader(), topic=None)
@@ -197,9 +244,20 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(config.alerts.humidity_max, 60)
 
     def test_example_config_is_valid(self):
-        config = load_config(Path(__file__).resolve().parents[1] / "config.example.toml")
+        with self.assertNoLogs("home-station", "WARNING"):
+            config = load_config(Path(__file__).resolve().parents[1] / "config.example.toml")
         self.assertEqual(config.upload_interval_seconds, 300)
-        self.assertEqual(config.alerts.repeat_minutes, 30)
+        self.assertEqual(config.alerts.temperature_hysteresis, 0.5)
+        self.assertEqual(config.alerts.humidity_hysteresis, 2)
+
+    def test_unknown_alert_settings_are_ignored_with_a_warning(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "config.toml"
+            path.write_text("[alerts]\nrepeat_minutes = 30\nhumidity_max = 65\n", encoding="utf-8")
+            with self.assertLogs("home-station", "WARNING") as logs:
+                config = load_config(path)
+            self.assertIn("repeat_minutes", logs.output[0])
+            self.assertEqual(config.alerts.humidity_max, 65)
 
 
 class ClockSyncTest(unittest.TestCase):

@@ -7,9 +7,12 @@ i2c_address = 0x77             # BME280 (SEENGREAT module)
 buffer_path = "buffer.db"      # relative to this file
 
 [alerts]
-# Push to the household ntfy topic (NTFY_TOPIC in .env) when a value leaves the range.
-temperature_min = 16.0  # °C
-temperature_max = 28.0  # °C
-humidity_min = 40.0     # %
-humidity_max = 60.0     # %
-repeat_minutes = 30     # at most one alert per kind in this time
+# One push to the household ntfy topic (NTFY_TOPIC in .env) when a value leaves the
+# range. The next one only after the value has come back inside the range by the
+# hysteresis, so a value hovering around a limit does not send a series of alerts.
+temperature_min = 16.0         # °C
+temperature_max = 28.0         # °C
+humidity_min = 40.0            # %
+humidity_max = 60.0            # %
+temperature_hysteresis = 0.5   # °C
+humidity_hysteresis = 2.0      # %

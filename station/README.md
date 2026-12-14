@@ -21,8 +21,10 @@ and uploads; the app, the lists and the charts run without it (E3).
 2. Every 60 s it reads the sensor (one decimal, as the old app) and stores the reading in the buffer.
 3. Every 5 minutes it uploads the buffer through the database function `insert_measurements`.
    Uploaded rows are deleted; after a failure they stay and are sent with the next upload.
-4. Values outside the limits in `config.toml` trigger an ntfy alert to the household topic
-   (`NTFY_TOPIC` in `.env`), at most every 30 minutes per kind.
+4. A value that leaves the limits in `config.toml` triggers one ntfy alert to the household
+   topic (`NTFY_TOPIC` in `.env`). The same kind alerts again only after the value has come
+   back inside the range by the hysteresis (0.5 °C, 2 %). Active alerts are kept in the
+   buffer file, so a restart does not repeat them.
 
 The app shows «Station offline seit …» when no reading arrived for 15 minutes.
 
