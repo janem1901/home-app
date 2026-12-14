@@ -7,8 +7,9 @@ select plan(4);
 select results_eq(
   $$select jobname::text, schedule::text, command::text from cron.job order by jobname$$,
   $$values ('purge-old-measurements', '30 3 * * *', 'select private.purge_old_measurements()'),
-           ('refresh-hourly-measurements', '15 * * * *', 'select private.refresh_recent_hours()')$$,
-  'hourly aggregation and daily purge are scheduled'
+           ('refresh-hourly-measurements', '15 * * * *', 'select private.refresh_recent_hours()'),
+           ('todo-due-reminders', '0 6,7 * * *', 'select private.send_due_reminders()')$$,
+  'hourly aggregation, daily purge and to-do reminders are scheduled'
 );
 
 select is(
