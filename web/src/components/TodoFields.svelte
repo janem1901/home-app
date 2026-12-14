@@ -20,6 +20,18 @@
   } = $props()
 
   const others = $derived(members.filter((member) => member.id !== me))
+
+  // The note field grows with its text (up to a limit set in CSS), so a long note
+  // can be read and edited without scrolling inside a two-line box.
+  function autogrow(node: HTMLTextAreaElement) {
+    const resize = () => {
+      node.style.height = 'auto'
+      node.style.height = `${node.scrollHeight + node.offsetHeight - node.clientHeight}px`
+    }
+    resize()
+    node.addEventListener('input', resize)
+    return () => node.removeEventListener('input', resize)
+  }
 </script>
 
 <div class="row">
@@ -40,7 +52,7 @@
 </div>
 <label class="field">
   <span>Notiz</span>
-  <textarea id="{idPrefix}-notes" class="input notes" rows="2" bind:value={notes}></textarea>
+  <textarea id="{idPrefix}-notes" class="input notes" rows="2" bind:value={notes} {@attach autogrow}></textarea>
 </label>
 
 <style>
@@ -65,7 +77,9 @@
 
   .notes {
     min-height: 64px;
+    max-height: 60vh;
     padding: 10px 12px;
-    resize: vertical;
+    line-height: 1.45;
+    resize: none;
   }
 </style>

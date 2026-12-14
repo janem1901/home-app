@@ -53,7 +53,8 @@
   let assignee = $state('')
   let notes = $state('')
 
-  // To-do being edited
+  // To-do shown in full (one at a time) and to-do being edited
+  let expandedId = $state<string | null>(null)
   let editingId = $state<string | null>(null)
   let editTitle = $state('')
   let editDue = $state('')
@@ -102,6 +103,11 @@
     if (await perform(() => addTodo(input))) resetNew()
   }
 
+  function toggle(id: string) {
+    expandedId = expandedId === id ? null : id
+  }
+
+  // Leaves the to-do expanded, so saving or cancelling returns to the full view.
   function startEdit(todo: Todo) {
     editingId = todo.id
     editTitle = todo.title
@@ -153,47 +159,68 @@
 {#if actionError}
   <p class="error" role="alert">{actionError}</p>
 {/if}
+</fieldset>
 
+<!-- Outside the offline fieldset: reading (expanding) also works offline; the
+     controls that change data are disabled one by one. -->
 {#snippet todoItem(todo: Todo, overdue: boolean)}
+  {@const expanded = expandedId === todo.id}
   <li class:done={todo.is_done}>
     {#if editingId === todo.id}
-      <form class="edit" onsubmit={saveEdit}>
-        <input class="input" aria-label="Titel" bind:value={editTitle} />
-        <TodoFields
-          bind:dueDate={editDue}
-          bind:assignee={editAssignee}
-          bind:notes={editNotes}
-          {members}
-          {me}
-          idPrefix="edit-{todo.id}"
-        />
-        <div class="row actions">
-          <button class="button" type="submit" disabled={busy || !editTitle.trim()}>Speichern</button>
-          <button class="button secondary" type="button" onclick={() => (editingId = null)}>Abbrechen</button>
-          <button class="button danger" type="button" disabled={busy} onclick={() => remove(todo.id)}>Löschen</button>
-        </div>
-      </form>
+      <fieldset class="editable edit-wrap" disabled={!network.online}>
+        <form class="edit" onsubmit={saveEdit}>
+          <input class="input" aria-label="Titel" bind:value={editTitle} />
+          <TodoFields
+            bind:dueDate={editDue}
+            bind:assignee={editAssignee}
+            bind:notes={editNotes}
+            {members}
+            {me}
+            idPrefix="edit-{todo.id}"
+          />
+          <div class="row actions">
+            <button class="button" type="submit" disabled={busy || !editTitle.trim()}>Speichern</button>
+            <button class="button secondary" type="button" onclick={() => (editingId = null)}>Abbrechen</button>
+            <button class="button danger" type="button" disabled={busy} onclick={() => remove(todo.id)}>Löschen</button>
+          </div>
+        </form>
+      </fieldset>
     {:else}
       <button
         class="check"
         type="button"
         aria-label={todo.is_done ? `${todo.title} wieder öffnen` : `${todo.title} erledigen`}
         aria-pressed={todo.is_done}
-        disabled={busy}
+        disabled={busy || !network.online}
         onclick={() => perform(() => setTodoDone(todo.id, !todo.is_done))}
       >
         <Icon name={todo.is_done ? 'circleCheck' : 'circle'} />
       </button>
-      <button class="content" type="button" onclick={() => startEdit(todo)}>
-        <span class="title">{todo.title}</span>
-        <span class="meta">
-          {#if todo.due_date}
-            <span class:overdue>{formatRelativeDay(todo.due_date, today)}</span>
-          {/if}
-          <span>{assigneeLabel(todo.assigned_to, me, members)}</span>
-        </span>
-        {#if todo.notes}<span class="notes">{todo.notes}</span>{/if}
-      </button>
+      <div class="body">
+        <button class="content" type="button" aria-expanded={expanded} onclick={() => toggle(todo.id)}>
+          <span class="head">
+            <span class="title">{todo.title}</span>
+            <span class="chevron" class:open={expanded}><Icon name="chevron" size={18} /></span>
+          </span>
+          <span class="meta">
+            {#if todo.due_date}
+              <span class:overdue>{formatRelativeDay(todo.due_date, today)}</span>
+            {/if}
+            <span>{assigneeLabel(todo.assigned_to, me, members)}</span>
+          </span>
+          {#if todo.notes && !expanded}<span class="notes">{todo.notes}</span>{/if}
+        </button>
+        {#if expanded}
+          <!-- Not inside the button, so the text can be selected and copied. -->
+          {#if todo.notes}<p class="notes-full">{todo.notes}</p>{/if}
+          <div class="expanded-actions">
+            <button class="button secondary edit-button" type="button" disabled={!network.online} onclick={() => startEdit(todo)}>
+              <Icon name="edit" size={18} />
+              Bearbeiten
+            </button>
+          </div>
+        {/if}
+      </div>
     {/if}
   </li>
 {/snippet}
@@ -229,7 +256,6 @@
     </details>
   {/if}
 {/if}
-</fieldset>
 
 <style>
   .filter {
@@ -344,15 +370,42 @@
     color: var(--accent);
   }
 
+  .body {
+    flex: 1;
+    min-width: 0;
+  }
+
   .content {
     display: grid;
-    flex: 1;
+    width: 100%;
     gap: 2px;
-    min-width: 0;
     padding: 12px 0;
     border: 0;
     background: none;
     text-align: left;
+  }
+
+  .head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .title {
+    overflow-wrap: anywhere;
+  }
+
+  .chevron {
+    display: grid;
+    flex: none;
+    padding-top: 2px;
+    color: var(--muted);
+    transition: transform 0.15s ease;
+  }
+
+  .chevron.open {
+    transform: rotate(180deg);
   }
 
   li.done .title {
@@ -372,17 +425,44 @@
     font-weight: 600;
   }
 
+  /* Preview: at most two lines, then «…» */
   .notes {
+    display: -webkit-box;
     overflow: hidden;
     color: var(--muted);
     font-size: 14px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .notes-full {
+    margin: -4px 0 0;
+    font-size: 16px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .expanded-actions {
+    display: flex;
+    padding: 10px 0 12px;
+  }
+
+  .edit-button {
+    min-height: 36px;
+    padding: 0 14px;
+    font-size: 15px;
+  }
+
+  .edit-wrap {
+    flex: 1;
   }
 
   .edit {
     display: grid;
-    flex: 1;
     gap: 8px;
     padding: 10px 0;
   }
