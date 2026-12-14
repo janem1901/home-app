@@ -151,7 +151,7 @@ Alle Zeitstempel als `timestamptz` in UTC, Anzeige in `Europe/Zurich`. Alle Haus
 - Upload alle 5 Minuten als ein Batch über die RPC-Funktion `insert_measurements` (Duplikate werden ignoriert; ein direkter Upsert scheitert an der RLS, weil `station` nicht lesen darf). Nach Erfolg lokale Zeilen löschen, bei Fehler behalten und später erneut senden
 - Erst messen, wenn die Uhr synchronisiert ist (der Pi hat keine Echtzeituhr; sonst trägt die erste Messung nach einem Neustart eine veraltete Zeit)
 - Anmeldung als Benutzer `station` (E-Mail und Passwort aus `.env`). Kein Secret- oder Service-Role-Key auf dem Pi
-- Wetter-Grenzwerte prüfen wie bisher (Min/Max für Temperatur und Feuchtigkeit, höchstens alle 30 Minuten pro Warnungsart), Versand an das ntfy-Haushaltsthema. Grenzwerte in `config.toml`, Thema in `.env`
+- Wetter-Grenzwerte prüfen (Min/Max für Temperatur und Feuchtigkeit), Versand an das ntfy-Haushaltsthema. Pro Warnungsart eine Nachricht, wenn ein Wert die Grenze überschreitet; die nächste erst, wenn der Wert um die Hysterese (0,5 °C bzw. 2 %) in den Bereich zurückgekehrt ist und die Grenze danach erneut überschreitet. Aktive Warnungen überdauern Neustarts. Grenzwerte und Hysterese in `config.toml`, Thema in `.env`
 - Betrieb als systemd-Dienst `home-station.service`, Logging ins Journal
 - WLAN-Watchdog (`station/wlan-watchdog.sh`, systemd-Timer alle 5 Minuten): Ist weder das Internet noch der Router erreichbar, startet er das WLAN über NetworkManager neu. Er ersetzt das frühere Skript, das nie eingeplant war und den nicht verwendeten Dienst `dhcpcd` neu startete
 
