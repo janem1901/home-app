@@ -93,6 +93,7 @@ Der Sensor steht drinnen; in der Oberfläche heisst die Ansicht deshalb «Klima�
 - Erfassen: Titel (Pflicht), Notiz (optional), Fälligkeitsdatum (optional), Zuweisung: ich / andere Person / beide
 - Sortierung: überfällig, heute, später, ohne Datum. Überfälliges hervorgehoben
 - Filter «Meine» (mir oder beiden zugewiesen) und «Alle»
+- Antippen klappt ein To-do auf und zeigt die ganze Notiz; Bearbeiten über eigene Schaltfläche
 - Erledigen, bearbeiten, löschen; Echtzeit-Sync
 
 ### Essensplan
