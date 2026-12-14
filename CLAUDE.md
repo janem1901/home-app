@@ -94,6 +94,7 @@ Der Sensor steht drinnen; in der Oberfläche heisst die Ansicht deshalb «Klima�
 - Sortierung: überfällig, heute, später, ohne Datum. Überfälliges hervorgehoben
 - Filter «Meine» (mir oder beiden zugewiesen) und «Alle»
 - Antippen klappt ein To-do auf und zeigt die ganze Notiz; Bearbeiten über eigene Schaltfläche
+- Erinnerung per Push am Fälligkeitstag um 8 Uhr (§8)
 - Erledigen, bearbeiten, löschen; Echtzeit-Sync
 
 ### Essensplan
@@ -178,6 +179,7 @@ Die RPC-Funktion `get_weather_series(station_id, range)` liefert je Zeitraum die
 
 - **Wetter-Grenzwerte:** vom Pi an ein gemeinsames Haushaltsthema.
 - **Aufgabe zugewiesen:** Ein Datenbank-Trigger auf `todos` (INSERT und Änderung von `assigned_to`) sendet per `pg_net` an das ntfy-Thema der zugewiesenen Person. Bei «beide» geht die Nachricht an alle Mitglieder ausser der Person, die die Änderung vornimmt. Bei Selbstzuweisung keine Nachricht.
+- **Fälligkeit:** Täglich um 8:00 Uhr Schweizer Zeit eine Sammelnachricht pro Person mit ihren offenen To-dos, die heute fällig sind (ihr zugewiesen oder «beide»), an ihr persönliches Thema; per pg_cron und `pg_net`. Überfällige To-dos werden nicht erneut gemeldet.
 - Alle Themen neu und zufällig wählen (mindestens 20 Zeichen). Wer ein Thema kennt, kann mitlesen.
 
 ---
