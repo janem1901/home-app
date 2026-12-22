@@ -185,14 +185,14 @@ isOneToOne: false
                   ]
                 },"stations": {
                   Row: {
-                    "household_id": string,"id": string,"name": string,"station_user_id": string
+                    "household_id": string,"id": string,"name": string,"sensor_error_at": string | null,"station_user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "household_id": string,"id"?: string,"name": string,"station_user_id": string
+                    "household_id": string,"id"?: string,"name": string,"sensor_error_at"?: string | null,"station_user_id": string
                   }
                   Update: {
-                    "household_id"?: string,"id"?: string,"name"?: string,"station_user_id"?: string
+                    "household_id"?: string,"id"?: string,"name"?: string,"sensor_error_at"?: string | null,"station_user_id"?: string
                   }
                   Relationships: [
                     {
@@ -266,6 +266,9 @@ isOneToOne: false
                            },
 "insert_measurements":
 { Args: { "readings": Json,"station_id": string }; Returns: number
+                           },
+"report_sensor_error":
+{ Args: { "station_id": string }; Returns: undefined
                            }
           }
           Enums: {
