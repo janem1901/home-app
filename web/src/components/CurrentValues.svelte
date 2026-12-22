@@ -1,10 +1,10 @@
 <script lang="ts">
   import { current } from '../lib/weather.svelte'
-  import { formatHumidity, formatPressure, formatReadingTime, formatTemperature, isOffline } from '../lib/weather-logic'
+  import { formatHumidity, formatPressure, formatReadingTime, formatTemperature, stationState } from '../lib/weather-logic'
 
   current.start()
 
-  // Re-evaluate «offline» once a minute even without new data.
+  // Re-evaluate the state of the station once a minute even without new data.
   let now = $state(new Date())
   $effect(() => {
     const timer = setInterval(() => (now = new Date()), 60_000)
@@ -13,7 +13,7 @@
 
   const station = $derived(current.data?.station ?? null)
   const reading = $derived(current.data?.reading ?? null)
-  const offline = $derived(isOffline(reading?.measured_at ?? null, now))
+  const status = $derived(reading && stationState(reading.measured_at, station?.sensor_error_at ?? null, now))
 </script>
 
 {#if current.data === undefined}
@@ -37,8 +37,10 @@
       <span class="label">Luftdruck</span>
     </div>
   </div>
-  {#if offline}
-    <p class="offline" role="status">Station offline seit {formatReadingTime(reading.measured_at, now)}</p>
+  {#if status?.kind === 'sensor'}
+    <p class="warning" role="status">Sensor antwortet nicht seit {formatReadingTime(status.since, now)}</p>
+  {:else if status?.kind === 'offline'}
+    <p class="warning" role="status">Station offline seit {formatReadingTime(status.since, now)}</p>
   {:else}
     <p class="muted stand">{station.name} · Stand {formatReadingTime(reading.measured_at, now)}</p>
   {/if}
@@ -73,7 +75,7 @@
     font-size: 14px;
   }
 
-  .offline {
+  .warning {
     padding: 6px 10px;
     border-radius: 8px;
     background: var(--warning-bg);

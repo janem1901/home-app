@@ -12,6 +12,8 @@ export interface Reading {
 export interface Station {
   id: string
   name: string
+  /** Last report that the sensor does not answer; missing in data cached by older versions. */
+  sensor_error_at?: string | null
 }
 
 /**
@@ -22,7 +24,12 @@ export const current = liveQuery(
   'weather-current',
   [],
   async () => {
-    const station = await supabase.from('stations').select('id, name').order('name').limit(1).maybeSingle()
+    const station = await supabase
+      .from('stations')
+      .select('id, name, sensor_error_at')
+      .order('name')
+      .limit(1)
+      .maybeSingle()
     if (station.error) throw station.error
     if (!station.data) return { station: null, reading: null }
     const reading = await supabase

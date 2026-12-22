@@ -63,6 +63,20 @@ export function isOffline(lastMeasuredAt: string | null, now: Date = new Date())
   return now.getTime() - new Date(lastMeasuredAt).getTime() > OFFLINE_AFTER_MS
 }
 
+export type StationState = { kind: 'ok' } | { kind: 'sensor' | 'offline'; since: string }
+
+/**
+ * Why there are no current readings: the station keeps reporting that its sensor does
+ * not answer, or nothing arrives at all. The report is not cleared on recovery, so it
+ * only counts while it is recent and there are no recent readings.
+ */
+export function stationState(lastMeasuredAt: string, sensorErrorAt: string | null, now: Date = new Date()): StationState {
+  if (!isOffline(lastMeasuredAt, now)) return { kind: 'ok' }
+  if (!isOffline(sensorErrorAt, now)) return { kind: 'sensor', since: lastMeasuredAt }
+  const reportedLater = sensorErrorAt !== null && new Date(sensorErrorAt) > new Date(lastMeasuredAt)
+  return { kind: 'offline', since: reportedLater ? sensorErrorAt : lastMeasuredAt }
+}
+
 const oneDecimal = new Intl.NumberFormat('de-CH', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const noDecimals = new Intl.NumberFormat('de-CH', { maximumFractionDigits: 0 })
 

@@ -6,6 +6,7 @@ import {
   formatReadingTime,
   formatTemperature,
   isOffline,
+  stationState,
   withGaps,
   type Series,
 } from './weather-logic'
@@ -41,6 +42,26 @@ describe('isOffline', () => {
     expect(isOffline('2026-12-12T20:20:00Z', now)).toBe(false)
     expect(isOffline('2026-12-12T20:14:00Z', now)).toBe(true)
     expect(isOffline(null, now)).toBe(true)
+  })
+})
+
+describe('stationState', () => {
+  const now = new Date('2026-12-22T20:30:00Z')
+  const lastReading = '2026-12-22T18:56:55Z'
+
+  it('is ok with recent readings, whatever was reported before', () => {
+    expect(stationState('2026-12-22T20:20:00Z', null, now)).toEqual({ kind: 'ok' })
+    expect(stationState('2026-12-22T20:20:00Z', '2026-12-22T20:18:00Z', now)).toEqual({ kind: 'ok' })
+  })
+
+  it('blames the sensor while the station keeps reporting it, since the last reading', () => {
+    expect(stationState(lastReading, '2026-12-22T20:27:00Z', now)).toEqual({ kind: 'sensor', since: lastReading })
+  })
+
+  it('is offline since the last sign of life', () => {
+    expect(stationState(lastReading, null, now)).toEqual({ kind: 'offline', since: lastReading })
+    expect(stationState(lastReading, '2026-12-21T09:00:00Z', now)).toEqual({ kind: 'offline', since: lastReading })
+    expect(stationState(lastReading, '2026-12-22T19:40:00Z', now)).toEqual({ kind: 'offline', since: '2026-12-22T19:40:00Z' })
   })
 })
 
