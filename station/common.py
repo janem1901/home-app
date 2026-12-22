@@ -110,25 +110,34 @@ class Uploader:
         Uses the function insert_measurements: a plain upsert through the Data API would
         need read access, which the station user does not have.
         """
+        payload = self._call("insert_measurements", {"station_id": station_id, "readings": readings}, attempts)
+        return int(json.loads(payload))
+
+    def report_sensor_error(self, station_id: str, attempts: int = 2) -> None:
+        """Tells the app that the station runs but its sensor gives no readings."""
+        self._call("report_sensor_error", {"station_id": station_id}, attempts)
+
+    def _call(self, function: str, body: dict, attempts: int) -> bytes:
+        """Calls a database function as the station user; logs in when needed."""
         for attempt in range(1, attempts + 1):
             if self.token is None or time.monotonic() > self.token_valid_until:
                 self._login()
             try:
                 _, payload = self._request(
                     "POST",
-                    "/rest/v1/rpc/insert_measurements",
-                    {"station_id": station_id, "readings": readings},
+                    f"/rest/v1/rpc/{function}",
+                    body,
                     {"Authorization": f"Bearer {self.token}"},
                 )
-                return int(json.loads(payload))
+                return payload
             except urllib.error.HTTPError as error:
                 detail = error.read().decode("utf-8", "replace")
                 if error.code == 401:
                     self.token = None
                 elif error.code < 500 or attempt == attempts:
-                    raise RuntimeError(f"upload failed ({error.code}): {detail}") from error
+                    raise RuntimeError(f"{function} failed ({error.code}): {detail}") from error
             except urllib.error.URLError as error:
                 if attempt == attempts:
-                    raise RuntimeError(f"upload failed: {error.reason}") from error
+                    raise RuntimeError(f"{function} failed: {error.reason}") from error
             time.sleep(2 ** attempt)
-        raise RuntimeError("upload failed")
+        raise RuntimeError(f"{function} failed")

@@ -8,12 +8,16 @@ import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import ModuleType
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from common import Uploader  # noqa: E402
 from station import (  # noqa: E402
     AlertChecker,
     AlertLimits,
+    Bme280Sensor,
     Buffer,
     Config,
     Reading,
@@ -44,13 +48,21 @@ class FakeUploader:
     def __init__(self, failures: int = 0):
         self.failures = failures
         self.received = []
+        self.sensor_errors = 0
 
-    def insert(self, station_id, readings, attempts=4):
+    def _fail_if_down(self):
         if self.failures > 0:
             self.failures -= 1
             raise RuntimeError("network down")
+
+    def insert(self, station_id, readings, attempts=4):
+        self._fail_if_down()
         self.received.extend(readings)
         return len(readings)
+
+    def report_sensor_error(self, station_id):
+        self._fail_if_down()
+        self.sensor_errors += 1
 
 
 class FakeClock:
@@ -220,6 +232,97 @@ class StationTest(unittest.TestCase):
         self.assertEqual(value.measured_at.tzinfo, timezone.utc)
         self.assertEqual(value.measured_at.microsecond, 0)
         self.assertLess(abs(datetime.now(timezone.utc) - value.measured_at), timedelta(seconds=5))
+
+
+    def test_sensor_error_is_reported_until_the_sensor_works_again(self):
+        uploader = FakeUploader()
+        sensor = FixedSensor(OSError("i2c"), (120.0, 50.0, 960.0), (21.0, 50.0, 960.0))
+        station, _, _ = self.make_station(sensor, uploader)
+        for expected in (1, 2, 2):  # no answer, implausible value, works again
+            station.measure()
+            station.report_sensor_error()
+            self.assertEqual(uploader.sensor_errors, expected)
+        self.assertEqual(station.failed_reads, 0)
+
+    def test_run_reports_the_sensor_error_after_the_upload(self):
+        uploader = FakeUploader()
+        station, _, _ = self.make_station(FixedSensor(OSError("i2c")), uploader)
+        station.buffer.add(reading(1))
+        self.assertTrue(station.run(threading.Event(), once=True))
+        self.assertEqual((len(uploader.received), uploader.sensor_errors), (1, 1))
+
+    def test_failed_report_does_not_stop_the_station(self):
+        uploader = FakeUploader(failures=1)
+        station, _, _ = self.make_station(FixedSensor(OSError("i2c")), uploader)
+        station.measure()
+        station.report_sensor_error()  # network down, only logged
+        station.report_sensor_error()
+        self.assertEqual(uploader.sensor_errors, 1)
+
+
+class Bme280SensorTest(unittest.TestCase):
+    """The real sensor class with a simulated driver; hardware libraries exist only on the Pi."""
+
+    def setUp(self):
+        test = self
+        self.connected = True
+        self.buses_opened = 0
+
+        class Driver:
+            temperature, relative_humidity, pressure = 21.04, 50.06, 960.0
+
+            def __init__(self, bus, address):
+                if not test.connected:
+                    raise ValueError(f"No I2C device at address: {address:#x}")
+
+        board, package, advanced = ModuleType("board"), ModuleType("adafruit_bme280"), ModuleType("advanced")
+        board.I2C = self.open_bus
+        advanced.Adafruit_BME280_I2C = Driver
+        package.advanced = advanced
+        modules = {"board": board, "adafruit_bme280": package, "adafruit_bme280.advanced": advanced}
+        patcher = mock.patch.dict(sys.modules, modules)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def open_bus(self):
+        self.buses_opened += 1
+        return object()
+
+    def test_recovers_without_a_restart(self):
+        sensor = Bme280Sensor(0x77)
+        self.assertEqual(sensor.read(), (21.0, 50.1, 960.0))
+        self.connected = False
+        with self.assertRaises(ValueError):
+            sensor.read()
+        self.connected = True
+        self.assertEqual(sensor.read(), (21.0, 50.1, 960.0))
+        self.assertEqual(self.buses_opened, 1)
+
+    def test_starts_while_the_sensor_is_missing(self):
+        self.connected = False
+        sensor = Bme280Sensor(0x77)
+        with self.assertRaises(ValueError):
+            sensor.read()
+
+
+class UploaderTest(unittest.TestCase):
+    def test_calls_the_database_functions_as_the_station_user(self):
+        calls = []
+
+        def request(method, path, body, headers):
+            calls.append((path, body, headers.get("Authorization")))
+            if path.startswith("/auth/"):
+                return 200, b'{"access_token": "token", "expires_in": 3600}'
+            return (200, b"2") if path.endswith("insert_measurements") else (204, b"")
+
+        uploader = Uploader("https://example.test", "key", "station@example.test", "password")
+        with mock.patch.object(uploader, "_request", request):
+            self.assertEqual(uploader.insert("station-id", [{}, {}]), 2)
+            uploader.report_sensor_error("station-id")
+        self.assertEqual(calls[1:], [
+            ("/rest/v1/rpc/insert_measurements", {"station_id": "station-id", "readings": [{}, {}]}, "Bearer token"),
+            ("/rest/v1/rpc/report_sensor_error", {"station_id": "station-id"}, "Bearer token"),
+        ])
 
 
 class ConfigTest(unittest.TestCase):

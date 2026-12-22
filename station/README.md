@@ -19,14 +19,19 @@ and uploads; the app, the lists and the charts run without it (E3).
 1. After boot it waits until the clock is synchronised (`/run/systemd/timesync/synchronized`);
    the Pi has no real-time clock, so readings before that would carry a stale time.
 2. Every 60 s it reads the sensor (one decimal, as the old app) and stores the reading in the buffer.
+   The sensor is set up anew for every reading, so the station recovers from a loose contact
+   without a restart.
 3. Every 5 minutes it uploads the buffer through the database function `insert_measurements`.
    Uploaded rows are deleted; after a failure they stay and are sent with the next upload.
 4. A value that leaves the limits in `config.toml` triggers one ntfy alert to the household
    topic (`NTFY_TOPIC` in `.env`). The same kind alerts again only after the value has come
    back inside the range by the hysteresis (0.5 °C, 2 %). Active alerts are kept in the
    buffer file, so a restart does not repeat them.
+5. While the sensor gives no readings, the station reports that with every upload cycle
+   (database function `report_sensor_error`).
 
-The app shows «Station offline seit …» when no reading arrived for 15 minutes.
+When no reading arrived for 15 minutes, the app shows «Sensor antwortet nicht seit …» if the
+station still reports, otherwise «Station offline seit …».
 
 ## Everyday commands
 
@@ -34,6 +39,7 @@ The app shows «Station offline seit …» when no reading arrived for 15 minute
 systemctl status home-station.service          # running?
 journalctl -u home-station.service -f          # live log (Ctrl+C to leave)
 journalctl -u home-station.service --since today
+journalctl -u home-station.service -b -1       # log before the last restart
 sudo systemctl restart home-station.service    # after changing .env or config.toml
 sudo systemctl stop home-station.service       # e.g. before working on the sensor
 ```
@@ -124,6 +130,17 @@ sudo systemctl daemon-reload && sudo systemctl enable --now wlan-watchdog.timer
 It replaces an older script of the same name that was never scheduled and restarted
 `dhcpcd`, which this system does not use (backup on Jonas' laptop).
 
+## Journal
+
+Raspberry Pi OS keeps the journal in memory only, so it is lost when the Pi is unplugged.
+`60-persistent-journal.conf` stores it on the SD card, limited to 50 MB:
+
+```bash
+sudo install -D -m 644 ~/home-app/station/60-persistent-journal.conf /etc/systemd/journald.conf.d/60-persistent-journal.conf
+sudo systemctl restart systemd-journald && sudo journalctl --flush
+journalctl --list-boots                        # more than one line after the next restart
+```
+
 ## Troubleshooting
 
 | Symptom | Check |
@@ -132,7 +149,7 @@ It replaces an older script of the same name that was never scheduled and restar
 | Log: `waiting for the system clock to be synchronised` | no internet yet; the station starts measuring once NTP works |
 | Log: `upload failed, keeping … buffered readings` | network or Supabase unreachable; nothing is lost, the buffer is sent later |
 | Log: `login as … failed (400)` | wrong `STATION_PASSWORD` in `.env` |
-| Log: `sensor read failed` | wiring, I2C enabled, `ls /dev/i2c-1`, user `pi` in group `i2c` |
+| App shows «Sensor antwortet nicht», log: `sensor read failed` | `/usr/sbin/i2cdetect -y 1` must list `77`. If not: `sudo systemctl poweroff`, unplug, reseat the four sensor wires. Otherwise I2C enabled, `ls /dev/i2c-1`, user `pi` in group `i2c` |
 | No alerts on the phones | `alerts on` in the start message of the log? topic subscribed in the ntfy app? |
 
 ## History

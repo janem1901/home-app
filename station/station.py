@@ -4,7 +4,7 @@
 Every minute: read the BME280, keep the reading in a local SQLite buffer and check
 the alert limits. Every 5 minutes: upload the buffered readings as one batch through
 insert_measurements; uploaded rows are deleted, rows that fail stay and are sent
-later. Measures only after the system clock has been synchronised: the Pi has no
+later. While the sensor gives no readings, the station reports that instead. Measures only after the system clock has been synchronised: the Pi has no
 real-time clock. Runs as systemd service home-station.service, logs to the journal.
 
 Usage:
@@ -175,19 +175,30 @@ class Sensor(Protocol):
 
 
 class Bme280Sensor:
-    """BME280 on I2C, read like the old app (advanced driver, one decimal)."""
+    """BME280 on I2C, read like the old app (advanced driver, one decimal).
+
+    The sensor is set up anew for every reading: after a loose contact it has lost its
+    settings and would otherwise return wrong values or errors until the next restart.
+    The service also starts while the sensor is missing.
+    """
 
     def __init__(self, address: int):
         import board  # only available on the Pi
         import adafruit_bme280.advanced as adafruit_bme280
 
-        self._sensor = adafruit_bme280.Adafruit_BME280_I2C(board.I2C(), address=address)
+        self._address = address
+        self._driver = adafruit_bme280.Adafruit_BME280_I2C
+        self._open_bus = board.I2C
+        self._bus = None
 
     def read(self) -> tuple:
+        if self._bus is None:
+            self._bus = self._open_bus()
+        sensor = self._driver(self._bus, address=self._address)
         return (
-            round(self._sensor.temperature, 1),
-            round(self._sensor.relative_humidity, 1),
-            round(self._sensor.pressure, 1),
+            round(sensor.temperature, 1),
+            round(sensor.relative_humidity, 1),
+            round(sensor.pressure, 1),
         )
 
 
@@ -330,16 +341,22 @@ class Station:
         self.alerts = AlertChecker(config.alerts, buffer)
         self.notify = notify
         self.clock = clock
+        self.failed_reads = 0  # in a row; 0 while the sensor works
 
     def measure(self) -> Optional[Reading]:
         try:
             temperature, humidity, pressure = self.sensor.read()
         except Exception as error:  # noqa: BLE001 - a sensor hiccup must not stop the service
+            self.failed_reads += 1
             log.warning("sensor read failed: %s", error)
             return None
         if not values_valid(temperature, humidity, pressure):
+            self.failed_reads += 1
             log.warning("discarding implausible reading T=%s H=%s P=%s", temperature, humidity, pressure)
             return None
+        if self.failed_reads:
+            log.info("sensor works again after %d failed readings", self.failed_reads)
+            self.failed_reads = 0
         reading = Reading(datetime.now(timezone.utc).replace(microsecond=0), temperature, humidity, pressure)
         self.buffer.add(reading)
         log.debug("reading %s T=%s H=%s P=%s", reading.measured_at.isoformat(), temperature, humidity, pressure)
@@ -371,6 +388,15 @@ class Station:
             self.buffer.remove(readings)
             log.info("uploaded %d readings (%d new)", len(readings), new)
 
+    def report_sensor_error(self) -> None:
+        """While the sensor fails, tells the app so with every upload cycle."""
+        if not self.failed_reads:
+            return
+        try:
+            self.uploader.report_sensor_error(self.station_id)
+        except Exception as error:  # noqa: BLE001 - reported again with the next cycle
+            log.warning("could not report the sensor error: %s", error)
+
     def run(self, stop: threading.Event, once: bool = False) -> bool:
         interval = self.config.interval_seconds
         upload_interval = self.config.upload_interval_seconds
@@ -386,6 +412,7 @@ class Station:
                     next_measure = now + interval
             if once or now >= next_upload:
                 uploaded = self.upload()
+                self.report_sensor_error()
                 next_upload = self.clock() + upload_interval
             if once:
                 return uploaded
@@ -463,7 +490,7 @@ def main(argv=None) -> int:
     finally:
         buffer.close()
     log.info("station stopped")
-    return 0 if uploaded or not args.once else 1
+    return 0 if not args.once or (uploaded and not station.failed_reads) else 1
 
 
 if __name__ == "__main__":
