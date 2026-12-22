@@ -70,7 +70,7 @@ iPhone B ─┘                                          Postgres · Auth · Rea
 
 ### Heute (Startseite)
 - Aktuelle Werte: Temperatur, Luftfeuchtigkeit, Luftdruck, Zeitpunkt der letzten Messung
-- Hinweis «Station offline seit …», wenn die letzte Messung älter als 15 Minuten ist (nur Anzeige, keine Push-Nachricht)
+- Ist die letzte Messung älter als 15 Minuten: Hinweis «Sensor antwortet nicht seit …», wenn sich die Station noch meldet, sonst «Station offline seit …» (nur Anzeige, keine Push-Nachricht)
 - Heutiges Gericht aus dem Essensplan
 - Fällige und überfällige To-dos der angemeldeten Person (inkl. «beide»)
 - Anzahl offener Einkaufsartikel
@@ -126,7 +126,7 @@ Alle Zeitstempel als `timestamptz` in UTC, Anzeige in `Europe/Zurich`. Alle Haus
 | `shopping_items` | `id`, `household_id`, `name`, `quantity`, `category_id`, `is_done`, `done_at`, `done_by`, `created_by`, `created_at` | |
 | `todos` | `id`, `household_id`, `title`, `notes`, `due_date`, `assigned_to` (NULL = beide), `is_done`, `done_at`, `done_by`, `created_by`, `created_at` | |
 | `meal_plan` | `household_id`, `date`, `dish`, `updated_by`, `updated_at` | PK (`household_id`, `date`) |
-| `stations` | `id`, `household_id`, `name`, `station_user_id` | Vorbereitet für weitere Stationen |
+| `stations` | `id`, `household_id`, `name`, `station_user_id`, `sensor_error_at` | Vorbereitet für weitere Stationen; `sensor_error_at` = letzte Meldung, dass der Sensor nicht antwortet |
 | `measurements` | `station_id`, `measured_at`, `temperature`, `humidity`, `pressure`, `received_at` | PK (`station_id`, `measured_at`); `received_at` = Eingang in der DB |
 | `measurements_hourly` | `station_id`, `hour`, `avg`/`min`/`max` je Grösse, `sample_count` | Per pg_cron befüllt |
 | View `measurements_daily` | Tagesmittel aus `measurements_hourly` | |
@@ -138,7 +138,7 @@ Alle Zeitstempel als `timestamptz` in UTC, Anzeige in `Europe/Zurich`. Alle Haus
 
 ### Zugriffsschutz (RLS auf allen Tabellen)
 - Haushaltsmitglieder lesen und schreiben alle Daten ihres Haushalts. Eine Hilfsfunktion `current_household_id()` (security definer) verhindert rekursive Policies auf `profiles`.
-- Der technische Benutzer `station` darf ausschliesslich in `measurements` einfügen, und nur für die Station mit seiner `station_user_id`.
+- Der technische Benutzer `station` darf ausschliesslich in `measurements` einfügen und einen Sensorfehler melden (`report_sensor_error`), beides nur für die Station mit seiner `station_user_id`.
 - `notification_settings`: nur die eigene Zeile.
 - Registrierung deaktivieren, sobald die drei Benutzer angelegt sind (zwei Personen, `station`).
 - Realtime für `shopping_items`, `todos` und `meal_plan` aktivieren.
@@ -150,11 +150,12 @@ Alle Zeitstempel als `timestamptz` in UTC, Anzeige in `Europe/Zurich`. Alle Haus
 ### Erfassung auf dem Pi (`station/station.py`)
 - BME280 an I2C-Adresse `0x77` (Bibliothek `adafruit-circuitpython-bme280`)
 - Messung alle 60 s, Zwischenspeicher in lokaler SQLite-Tabelle
+- Der Sensor wird für jede Messung neu eingerichtet, damit die Station einen Wackelkontakt ohne Neustart übersteht. Liefert er keine Werte, meldet sie das mit jedem Upload (`report_sensor_error`)
 - Upload alle 5 Minuten als ein Batch über die RPC-Funktion `insert_measurements` (Duplikate werden ignoriert; ein direkter Upsert scheitert an der RLS, weil `station` nicht lesen darf). Nach Erfolg lokale Zeilen löschen, bei Fehler behalten und später erneut senden
 - Erst messen, wenn die Uhr synchronisiert ist (der Pi hat keine Echtzeituhr; sonst trägt die erste Messung nach einem Neustart eine veraltete Zeit)
 - Anmeldung als Benutzer `station` (E-Mail und Passwort aus `.env`). Kein Secret- oder Service-Role-Key auf dem Pi
 - Wetter-Grenzwerte prüfen (Min/Max für Temperatur und Feuchtigkeit), Versand an das ntfy-Haushaltsthema. Pro Warnungsart eine Nachricht, wenn ein Wert die Grenze überschreitet; die nächste erst, wenn der Wert um die Hysterese (0,5 °C bzw. 2 %) in den Bereich zurückgekehrt ist und die Grenze danach erneut überschreitet. Aktive Warnungen überdauern Neustarts. Grenzwerte und Hysterese in `config.toml`, Thema in `.env`
-- Betrieb als systemd-Dienst `home-station.service`, Logging ins Journal
+- Betrieb als systemd-Dienst `home-station.service`, Logging ins Journal. Journal dauerhaft gespeichert, höchstens 50 MB
 - WLAN-Watchdog (`station/wlan-watchdog.sh`, systemd-Timer alle 5 Minuten): Ist weder das Internet noch der Router erreichbar, startet er das WLAN über NetworkManager neu. Er ersetzt das frühere Skript, das nie eingeplant war und den nicht verwendeten Dienst `dhcpcd` neu startete
 
 ### Verdichtung (pg_cron)
@@ -189,7 +190,7 @@ Die RPC-Funktion `get_weather_series(station_id, range)` liefert je Zeitraum die
 - Im Frontend nur Supabase-URL und öffentlicher Schlüssel (publishable bzw. anon key). Beides ist für öffentliche Clients vorgesehen, geschützt wird über RLS.
 - Der Secret- bzw. Service-Role-Key wird weder im Repo noch auf dem Pi verwendet.
 - `.env`, `station/config.toml`, `supabase/bootstrap.sql` und lokale Datenbanken stehen in `.gitignore`. Im Repo liegen nur `*.example`-Dateien. `supabase/config.toml` (lokale CLI-Konfiguration ohne Geheimnisse) ist versioniert.
-- RLS-Policies mit Tests absichern (`supabase test db`): Ein fremder Benutzer sieht nichts, `station` darf nur Messwerte einfügen.
+- RLS-Policies mit Tests absichern (`supabase test db`): Ein fremder Benutzer sieht nichts, `station` darf nur Messwerte einfügen und Sensorfehler melden.
 
 ---
 
